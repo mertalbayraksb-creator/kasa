@@ -120,6 +120,19 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--c1);outline-offs
 #toast span{flex:1}
 #undo{background:none;border:0;color:var(--pr);font-weight:700;min-height:40px;padding:0 12px}
 .qa{margin:0 -16px;padding:0 16px}
+.hero{padding:16px 16px 4px}
+.hero .lb{font-size:13px;color:var(--mu)}
+.hero .bn{font-size:34px;font-weight:700;line-height:1.15;margin:2px 0 6px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hl{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px;color:var(--mu)}
+.hl b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.hero svg.chart{margin-bottom:10px}
+.tg{display:flex;align-items:center;justify-content:space-between;width:100%;background:none;border:0;border-top:1px solid var(--ln);color:var(--mu);font-size:14px;min-height:44px;padding:0;margin-top:10px}
+.card>.tg{margin-bottom:-6px}
+.hero>.tg{margin-bottom:0}
+.tg svg{width:18px;height:18px;transition:transform .2s}
+.tg[aria-expanded=true] svg{transform:rotate(180deg)}
+.card.ok{padding:12px 14px;font-size:14px;color:var(--mu)}
+.row>.mu:last-child{font-size:20px;margin-left:-4px}
 .set .row .t b{white-space:normal}
 </style>
 </head>
@@ -155,7 +168,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--c1);outline-offs
 <input type="file" id="fin" accept=".json,application/json,text/plain" hidden>
 <script>
 'use strict';
-const VER='1.0.0';
+const VER='1.1.0';
 /* ---------- yardımcılar ---------- */
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -180,6 +193,7 @@ function num(v){if(typeof v==='number')return isFinite(v)?v:0;v=String(v??'').tr
 const r2=v=>Math.round((v||0)*100)/100;
 const NF=new Intl.NumberFormat('tr-TR',{maximumFractionDigits:2});
 let PRIV=localStorage.getItem('kasa-priv')==='1';
+const OP=new Set((localStorage.getItem('kasa-op')||'').split(',').filter(Boolean));
 const fm=(v,sg)=>{if(PRIV)return'•••';v=r2(v);return(v<0?'−':sg&&v>0?'+':'')+'₺'+NF.format(Math.abs(v))};
 const fq=v=>NF.format(r2(v));
 const nv=v=>v===''||v==null?'':String(v).replace('.',',');
@@ -277,16 +291,24 @@ function txSub(t){const a=[];if(t.cust&&t.note)a.push(cn(t.cust));a.push(catName
 function txRow(t){const io=t.io==='in';let pl='';if(t.paid===false)pl+=pill('Alacak','w');if(t.dlv===false)pl+=pill('Teslim bekliyor','w');const pr=io&&t.lines&&t.dlv!==false?`<small>kâr ${fm(num(t.amt)-cogs(t))}</small>`:'';return`<div class="row tap" data-a="ed:${t.id}"><div class="t"><b>${esc(txTitle(t))}${pl}</b><small>${esc(txSub(t))}</small></div><div class="amt ${io?'in':''}">${io?'+':'−'}${fm(t.amt).replace('−','')}${pr}</div></div>`}
 
 /* ---------- görünümler ---------- */
+const CHEV='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+const tg=(k,lab)=>`<button class="tg" data-a="tog:${k}" aria-expanded="${OP.has(k)}"><span>${lab}</span>${CHEV}</button>`;
 function vOzet(){
-  const ym=S.ym,st=stats(ym),cm=curYM();let h='';
+  const ym=S.ym,st=stats(ym);let h='';
   if(!S.set.onb&&!bizAreas().length)h+=`<div class="card"><h2>Hoş geldin</h2><p class="mu sm" style="margin:4px 0 10px">İşini ekle; satış, abonelik ve stok onun altında tutulur. Kişisel bütçe hazır.</p><div class="bar2"><input id="onbn" placeholder="İşinin adı, ör. Kokulandırma" style="flex:1 1 180px"><button class="b" data-a="onb">Ekle</button><button class="b g" data-a="onbskip">Geç</button></div></div>`;
-  h+=`<div class="card"><div class="ch"><h2>${ymLab(ym)}</h2><span class="mu sm">nakit</span></div><div class="kpis"><div class="kpi"><span>Giren</span><b>${fm(st.cin)}</b></div><div class="kpi"><span>Çıkan</span><b>${fm(st.cout)}</b></div><div class="kpi"><span>Net</span><b class="${st.net<0?'neg':''}">${fm(st.net,1)}</b></div></div></div>`;
-  const td=todos();h+=`<div class="card"><div class="ch"><h2>Yapılacaklar</h2>${td.length?pill(td.length):''}</div>${td.length?td.map(x=>`<div class="row"><div class="t${x.e?' tap" data-a="ed:'+x.e:''}"><b>${esc(x.t)}</b><small>${whenLab(x.d)} · ${esc(x.s)}</small></div><button class="b s" data-a="${x.a}:${x.id||''}" data-ym="${x.ym||''}">${x.b}</button></div>`).join(''):'<div class="empty">Önümüzdeki 7 günde iş yok.</div>'}</div>`;
-  for(const a of bizAreas()){const s=stats(ym,a.id),rc=openRec(a.id).reduce((q,t)=>q+num(t.amt),0),ns=L('sub').filter(x=>x.area===a.id&&subOn(x,cm)).length;
-    h+=`<div class="card tap" data-a="biz:${a.id}"><div class="ch"><h2>${esc(a.name)}</h2><button class="ib" data-a="tip" data-tip="Kâr = gelir − satılan ürünün alış maliyeti − giderler. Mal alımı stoka girer, kârdan düşmez." aria-label="Kâr nasıl hesaplanır">ⓘ</button></div><div class="kpis"><div class="kpi"><span>Gelir</span><b>${fm(s.inc)}</b></div><div class="kpi"><span>Kâr</span><b class="${s.profit<0?'neg':''}">${fm(s.profit)}</b></div><div class="kpi"><span>Alacak</span><b>${fm(rc)}</b></div></div>${ns?`<div class="foot">${ns} aktif abonelik · aylık ${fm(mrr(a.id))}</div>`:''}</div>`}
-  const p=stats(ym,'p'),bud=budRows(ym),bl=bud.filter(r=>r.lim).reduce((q,r)=>q+r.lim-r.sp,0),hasB=bud.some(r=>r.lim);
-  h+=`<div class="card tap" data-a="go:kisi"><div class="ch"><h2>Kişisel</h2></div><div class="kpis"><div class="kpi"><span>Gelir</span><b>${fm(p.inc)}</b></div><div class="kpi"><span>Gider</span><b>${fm(p.out)}</b></div><div class="kpi"><span>${hasB?'Bütçeden kalan':'Kalan'}</span><b class="${(hasB?bl:p.inc-p.out)<0?'neg':''}">${fm(hasB?bl:p.inc-p.out)}</b></div></div></div>`;
-  h+=`<div class="card"><div class="ch"><h2>Son 6 ay net nakit</h2><span class="sm">${MS[+S.ym.slice(5)-1]}: <b class="${stats(S.ym).net<0?'neg':''}">${fm(stats(S.ym).net,1)}</b></span></div>${chart()}</div>`;
+  /* özet: tek büyük rakam, grafik katlanır */
+  h+=`<div class="card hero"><div class="lb">Net nakit</div><div class="bn ${st.net<0?'neg':''}">${fm(st.net,1)}</div><div class="hl"><span>Giren <b>${fm(st.cin)}</b></span><span>Çıkan <b>${fm(st.cout)}</b></span></div>${tg('ch','Son 6 ay')}${OP.has('ch')?chart():''}</div>`;
+  /* yapılacaklar: ilk 3, gerisi katlanır */
+  const td=todos(),all=OP.has('td'),sh=all?td:td.slice(0,3);
+  if(td.length)h+=`<div class="card"><div class="ch"><h2>Yapılacaklar</h2>${pill(td.length)}</div>${sh.map(x=>`<div class="row"><div class="t${x.e?' tap" data-a="ed:'+x.e:''}"><b>${esc(x.t)}</b><small>${whenLab(x.d)} · ${esc(x.s)}</small></div><button class="b s" data-a="${x.a}:${x.id||''}" data-ym="${x.ym||''}">${x.b}</button></div>`).join('')}${td.length>3?tg('td',all?'Daha az göster':`${td.length-3} tane daha`):''}</div>`;
+  else h+=`<div class="card ok"><span class="pos">✓</span> Önümüzdeki 7 gün boş</div>`;
+  /* alanlar: her biri tek satır, ayrıntı kendi sekmesinde */
+  const bs=bizAreas();let rows='';
+  for(const a of bs){const s=stats(ym,a.id),rc=openRec(a.id).reduce((q,t)=>q+num(t.amt),0);
+    rows+=`<div class="row tap" data-a="biz:${a.id}"><div class="t"><b>${esc(a.name)}${rc?pill('Alacak '+fm(rc),'w'):''}</b><small>Gelir ${fm(s.inc)}</small></div><div class="amt ${s.profit<0?'neg':''}">${fm(s.profit)}<small>kâr</small></div><span class="mu">›</span></div>`}
+  const p=stats(ym,'p'),bud=budRows(ym),hasB=bud.some(r=>r.lim),kal=hasB?bud.filter(r=>r.lim).reduce((q,r)=>q+r.lim-r.sp,0):p.inc-p.out;
+  rows+=`<div class="row tap" data-a="go:kisi"><div class="t"><b>Kişisel</b><small>Gider ${fm(p.out)}</small></div><div class="amt ${kal<0?'neg':''}">${fm(kal)}<small>${hasB?'bütçeden kalan':'kalan'}</small></div><span class="mu">›</span></div>`;
+  h+=`<div class="card">${bs.length?`<div class="ch"><h2>Alanlar</h2><button class="ib" data-a="tip" data-tip="Kâr = gelir − satılan ürünün alış maliyeti − giderler. Mal alımı stoka girer, kârdan düşmez." aria-label="Kâr nasıl hesaplanır">ⓘ</button></div>`:''}${rows}</div>`;
   return h;
 }
 function chart(){
@@ -617,6 +639,7 @@ const A={
   ym(_,ds){S.ym=ds.ym;render()},mprev(){S.ym=ymAdd(S.ym,-1);render()},mnext(){S.ym=ymAdd(S.ym,1);render()},mnow(){S.ym=curYM();render()},
   priv(){PRIV=!PRIV;localStorage.setItem('kasa-priv',PRIV?'1':'0');render()},
   tip(_,ds,el,e){e.stopPropagation();toast(ds.tip)},
+  tog(k){OP.has(k)?OP.delete(k):OP.add(k);localStorage.setItem('kasa-op',[...OP].join(','));render()},
   onb(){const n=$('#onbn').value.trim();if(!n){$('#onbn').focus();return}const id=uid('a');S.set.areas.push({id,name:n});S.set.onb=true;S.biz=id;saveSet();render();toast(n+' eklendi')},
   onbskip(){S.set.onb=true;saveSet();render()},
   bkdl(){dl(bkName(),bkText(),'application/json');markBk();toast('Yedek indirildi')},
