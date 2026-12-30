@@ -171,7 +171,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--c1);outline-offs
 <input type="file" id="fin" accept=".json,application/json,text/plain" hidden>
 <script>
 'use strict';
-const VER='1.3.0';
+const VER='1.3.1';
 /* ---------- yardımcılar ---------- */
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -235,7 +235,7 @@ const BC={alim:'Mal alımı',kargo:'Kargo / nakliye',ulasim:'Ulaşım / yakıt',
 const BI={g_satis:'Satış',g_abon:'Abonelik',g_kiral:'Kiralama',g_diger:'Diğer gelir'};
 function cats(area,io){const biz=area!=='p',c={...(biz?(io==='in'?BI:BC):(io==='in'?PI:PC))};for(const[k,v]of Object.entries(S.set.cats))if((v.sc==='b')===biz&&v.io===io)c[k]=v.n;return c}
 const catName=(area,cat)=>cats(area,'in')[cat]||cats(area,'out')[cat]||cat||'';
-function catOpts(area,io,v){const c=cats(area,io),rec=(S.set.last['r'+area+io]||[]).filter(k=>c[k]),ks=[...rec,...Object.keys(c).filter(k=>!rec.includes(k))];if(!v)v=ks[0];return ks.map(k=>`<option value="${k}"${k===v?' selected':''}>${esc(c[k])}</option>`).join('')}
+function catOpts(area,io,v,ex){const c=cats(area,io);for(const k of ex||[])delete c[k];const rec=(S.set.last['r'+area+io]||[]).filter(k=>c[k]),ks=[...rec,...Object.keys(c).filter(k=>!rec.includes(k))];if(!v)v=ks[0];return ks.map(k=>`<option value="${k}"${k===v?' selected':''}>${esc(c[k])}</option>`).join('')}
 function noteCat(area,io,cat){const k='r'+area+io,a=(S.set.last[k]||[]).filter(x=>x!==cat);S.set.last[k]=[cat,...a].slice(0,4)}
 
 /* ---------- hesap çekirdeği ---------- */
@@ -261,6 +261,9 @@ function genSubs(){const cm=curYM();let ch=false;for(const x of L('sub')){let ym
 function subLines(x){return[{n:'Aylık ücret',q:1,price:num(x.fee),cost:0},...(x.items||[]).filter(i=>i.p).map(i=>({p:i.p,n:cn(i.p),q:num(i.q)||1,price:0,cost:num((S.it[i.p]||{}).cost)}))]}
 function mkSubTx(x,ym){const ls=subLines(x);put(uid('t'),{kind:'tx',io:'in',area:x.area,cat:'g_abon',d:dayIn(ym,x.day),cust:x.cust,lines:ls,amt:sumSale(ls),paid:false,dlv:!ls.some(l=>l.p),sub:x.id,ym})}
 const recOn=(r,ym)=>{if(okYM(r.start)&&ymDiff(r.start,ym)<0)return false;const c=Math.round(num(r.count));return!(c>0&&okYM(r.start)&&ymDiff(r.start,ym)>=c)};
+/* kart ekstresi kesildiği ayla anılır; son ödeme günü kesim gününden küçük/eşitse sonraki aya düşer */
+function cardDue(c,ym){const du=Math.round(num(c.due)),ct=Math.round(num(c.cut));if(!du)return'';return dayIn(ct&&du<=ct?ymAdd(ym,1):ym,du)}
+const cardOld=(c,d)=>!!c.t&&d<iso(new Date(c.t));
 const recPaid=(r,ym)=>L('tx').some(t=>t.rec===r.id&&t.ym===ym);
 function remOcc(r,n){if(r.rep==='w')return addDays(r.d,7*n);if(r.rep==='y')return dayIn(`${+r.d.slice(0,4)+n}${r.d.slice(4,7)}`,r.d.slice(8));if(r.rep==='m')return dayIn(ymAdd(r.d.slice(0,7),n),r.d.slice(8));return r.d}
 function remNext(r){if(!okD(r.d))return null;if(!r.rep)return r.dn?null:r.d;let n=0,d=r.d;while(r.dn&&d<=r.dn&&n<2000)d=remOcc(r,++n);return d}
@@ -272,7 +275,8 @@ function todos(h=7){
     else if(t.paid===false&&okD(t.due)&&t.due<=lim)o.push({k:'p'+t.id,d:t.due,t:'Alacak: '+c,s:fm(t.amt),a:'collect',id:t.id,e:t.id,b:'Tahsil et'})}
   for(const ym of[cm,ymAdd(cm,1)]){
     for(const r of L('recur')){if(!recOn(r,ym)||recPaid(r,ym))continue;const d=dayIn(ym,r.day);if(d>lim)continue;o.push({k:'r'+r.id+ym,d,t:r.name,s:(r.io==='in'?'Gelecek · ':'Ödenecek · ')+(num(r.amt)?fm(r.amt):'tutar sorulur'),a:'payrec',id:r.id,ym,e:r.id,b:r.io==='in'?'Alındı':'Ödendi'})}
-    for(const c of L('card')){if(!num(c.due))continue;const st=(c.st||{})[ym]||{};if(st.paid)continue;const d=dayIn(ym,c.due);if(d>lim)continue;o.push({k:'c'+c.id+ym,d,t:c.name+' son ödeme',s:num(st.amt)?fm(st.amt):'ekstre tutarını gir',a:'paycard',id:c.id,ym,e:c.id,b:'Öde'})}}
+  }
+  for(const c of L('card'))for(const ym of[ymAdd(cm,-1),cm,ymAdd(cm,1)]){const d=cardDue(c,ym);if(!d||d>lim||cardOld(c,d))continue;const st=(c.st||{})[ym]||{};if(st.paid)continue;o.push({k:'c'+c.id+ym,d,t:c.name+' son ödeme',s:MON[+ym.slice(5)-1]+' ekstresi · '+(num(st.amt)?fm(st.amt):'tutarı gir'),a:'paycard',id:c.id,ym,e:c.id,b:'Öde'})}
   for(const p of L('prod'))if(p.type==='urun'&&num(p.low)>0){const s=stock(p).s;if(s<=num(p.low))o.push({k:'s'+p.id+td,d:td,t:'Stok azaldı: '+p.name,s:'Kalan '+fq(s),a:'buy',id:p.id,e:p.id,b:'Alım'})}
   for(const r of L('rem')){const d=remNext(r);if(d&&d<=lim)o.push({k:'m'+r.id+d,d,t:r.t,s:r.note||'Hatırlatma',a:'remdone',id:r.id,e:r.id,b:'Tamam'})}
   if(L('tx').length>5&&Date.now()-(S.set.lastBk||0)>30*864e5)o.push({k:'bk'+cm,d:td,t:'Yedek al',s:S.set.lastBk?'Son yedek '+dLab(iso(new Date(S.set.lastBk))):'Henüz yedek yok',a:'bkdl',b:'İndir'});
@@ -369,11 +373,11 @@ function vKisi(){
   const ym=S.ym;let h='';
   const rs=L('recur').filter(r=>recOn(r,ym)).sort((a,b)=>num(a.day)-num(b.day));
   h+=`<div class="card"><div class="ch"><h2>Bu ay ödemeler</h2><button class="b s" data-a="add:recur">+ Düzenli</button></div>`;
-  h+=rs.length?rs.map(r=>{const pd=recPaid(r,ym),d=dayIn(ym,r.day);return`<div class="row"><div class="t tap" data-a="ed:${r.id}"><b>${esc(r.name)}</b><small>${pd?dLab(d):whenLab(d)} · ${esc(catName(r.area,r.cat))}${r.area!=='p'?' · '+esc(aName(r.area)):''}</small></div><div class="amt ${r.io==='in'?'in':''}">${num(r.amt)?fm(r.amt):'<small>değişken</small>'}</div>${pd?pill(r.io==='in'?'Alındı':'Ödendi','g'):`<button class="b s" data-a="payrec:${r.id}" data-ym="${ym}">${r.io==='in'?'Alındı':'Ödendi'}</button>`}</div>`}).join(''):'<div class="empty">Kira, fatura, abonelik, taksit gibi her ay tekrarlayanları ekle.</div>';
+  h+=rs.length?rs.map(r=>{const pd=recPaid(r,ym),d=dayIn(ym,r.day);return`<div class="row"><div class="t tap" data-a="ed:${r.id}"><b>${esc(r.name)}${r.cat==='kart'&&L('card').length?pill('Kartlarda da var','w'):''}</b><small>${pd?dLab(d):whenLab(d)} · ${esc(catName(r.area,r.cat))}${r.area!=='p'?' · '+esc(aName(r.area)):''}</small></div><div class="amt ${r.io==='in'?'in':''}">${num(r.amt)?fm(r.amt):'<small>değişken</small>'}</div>${pd?pill(r.io==='in'?'Alındı':'Ödendi','g'):`<button class="b s" data-a="payrec:${r.id}" data-ym="${ym}">${r.io==='in'?'Alındı':'Ödendi'}</button>`}</div>`}).join(''):'<div class="empty">Kira, fatura, abonelik, taksit gibi her ay tekrarlayanları ekle.</div>';
   h+='</div>';
   const cs=L('card').sort(byName);
   h+=`<div class="card"><div class="ch"><h2>Kredi kartları</h2><button class="b s" data-a="add:card">+ Kart</button></div>`;
-  h+=cs.length?cs.map(c=>{const st=(c.st||{})[ym]||{},d=num(c.due)?dayIn(ym,c.due):'';return`<div class="row"><div class="t tap" data-a="ed:${c.id}"><b>${esc(c.name)}</b><small>${d?'Son ödeme '+(st.paid?dLab(d):whenLab(d)):'Son ödeme günü yok'}${num(c.cut)?' · kesim '+num(c.cut):''}</small></div><div class="amt">${num(st.amt)?fm(st.amt):'<small>ekstre yok</small>'}</div>${st.paid?pill('Ödendi','g'):`<button class="b s" data-a="paycard:${c.id}" data-ym="${ym}">Öde</button>`}</div>`}).join('')+'<div class="foot">Kartla yaptığın harcamaları tek tek girmen gerekmez; ekstre ödemesi gider olarak kaydedilir.</div>':'<div class="empty">Kartını ekle; son ödeme gününde hatırlatılır.</div>';
+  h+=cs.length?cs.map(c=>{const st=(c.st||{})[ym]||{},d=cardDue(c,ym);return`<div class="row"><div class="t tap" data-a="ed:${c.id}"><b>${esc(c.name)}</b><small>${num(c.cut)?'Kesim '+dLab(dayIn(ym,c.cut))+' · ':''}${d?'son ödeme '+(st.paid||cardOld(c,d)?dLab(d):whenLab(d)):'son ödeme günü yok'}</small></div><div class="amt">${num(st.amt)?fm(st.amt):'<small>ekstre yok</small>'}</div>${st.paid?pill('Ödendi','g'):`<button class="b s" data-a="paycard:${c.id}" data-ym="${ym}">Öde</button>`}</div>`}).join('')+'<div class="foot">Kartla yaptığın harcamaları tek tek girmen gerekmez; ekstre ödemesi gider olarak kaydedilir.</div>':'<div class="empty">Kartını ekle; son ödeme gününde hatırlatılır.</div>';
   h+='</div>';
   const br=budRows(ym);
   h+=`<div class="card"><div class="ch"><h2>Bütçe</h2><button class="b s" data-a="add:bud">+ Limit</button></div>`;
@@ -555,10 +559,10 @@ function fSub(x,pre={}){
     del:nw?null:()=>{const un=L('tx').filter(t=>t.sub===x.id&&t.paid===false).map(t=>t.id);act('Abonelik silindi',[x.id,...un],()=>{put(x.id,null);for(const i of un)put(i,null)})}};
 }
 function fRec(x){
-  const nw=!x;x=x||{io:'out',name:'',area:'p',cat:'fatura',amt:'',day:1,start:curYM(),count:''};
+  const nw=!x;x=x||{io:'out',name:'',area:'p',cat:'fatura',amt:'',day:1,start:curYM(),count:''};const ex=x.cat==='kart'?[]:['kart'];
   return{t:nw?'Yeni düzenli ödeme':x.name,focus:nw?'name':null,
-    body:SEG('io',[['out','Ödeme'],['in','Gelir']],x.io)+F('Ad',I('name',x.name,'placeholder="ör. Kira, İnternet, Maaş"'))+areaF(x.area)+F('Kategori',`<select name="cat">${catOpts(x.area,x.io,x.cat)}</select>`)+`<div class="g2f">${F('Tutar (₺)',N('amt',x.amt,'placeholder="boş = her ay sor"'))}${F('Ayın günü',D('day',x.day))}</div><div class="g2f">${F('Başlangıç',I('start',x.start,'type="month"'))}${F('Kaç ay (boş = süresiz)',D('count',x.count))}</div>`+(nw?'':calBtns(x.name,dayIn(curYM(),x.day),'m')),
-    chg(e){if(e.type==='change'&&(e.target.name==='io'||e.target.name==='area')){const v=fv();$('#sh-b [name=cat]').innerHTML=catOpts(v.area,v.io,'')}},
+    body:SEG('io',[['out','Ödeme'],['in','Gelir']],x.io)+F('Ad',I('name',x.name,'placeholder="ör. Kira, İnternet, Maaş"'))+areaF(x.area)+F('Kategori',`<select name="cat">${catOpts(x.area,x.io,x.cat,ex)}</select>`)+`<div class="g2f">${F('Tutar (₺)',N('amt',x.amt,'placeholder="boş = her ay sor"'))}${F('Ayın günü',D('day',x.day))}</div><div class="g2f">${F('Başlangıç',I('start',x.start,'type="month"'))}${F('Kaç ay (boş = süresiz)',D('count',x.count))}</div>`+`<p class="mu sm" style="margin:0">${x.cat==='kart'?'Kredi kartı ödemesini Kişisel → Kredi kartları da takip ediyor; ikisi birden çift hatırlatma ve çift gider yapar. Kartı kullanıyorsan bunu sil.':'Kredi kartı ekstresini buraya değil, Kişisel → Kredi kartları\'na ekle.'}</p>`+(nw?'':calBtns(x.name,dayIn(curYM(),x.day),'m')),
+    chg(e){if(e.type==='change'&&(e.target.name==='io'||e.target.name==='area')){const v=fv();$('#sh-b [name=cat]').innerHTML=catOpts(v.area,v.io,'',ex)}},
     save(v){if(!v.name)return err('Adı yaz','name');put(nw?uid('r'):x.id,{...(nw?{kind:'recur',t:Date.now()}:S.it[x.id]),io:v.io,name:v.name,area:v.area||'p',cat:v.cat,amt:v.amt===''?'':num(v.amt),day:Math.min(31,Math.max(1,Math.round(num(v.day))||1)),start:okYM(v.start)?v.start:curYM(),count:v.count===''?'':Math.round(num(v.count))});toast('Kaydedildi')},
     del:nw?null:()=>act(x.name+' silindi',[x.id],()=>put(x.id,null))};
 }
@@ -567,15 +571,17 @@ function payRec(id,ym){const r=S.it[id];if(!r)return;ym=ym||curYM();if(num(r.amt
   show({t:r.name+' · '+ymLab(ym),focus:'amt',body:F('Bu ayki tutar (₺)',N('amt',''),'big')+F('Tarih',I('d',ym>=curYM()?today():dayIn(ym,r.day),'type="date"')),save(v){const a=num(v.amt);if(!(a>0))return err('Tutarı yaz','amt');mkRecTx(r,ym,a,okD(v.d)?v.d:null);toast('Kaydedildi')}})}
 function fCard(x){
   const nw=!x;x=x||{name:'',cut:'',due:'',limit:'',st:{}};const sts=Object.entries(x.st||{}).sort((a,b)=>a[0]<b[0]?1:-1).slice(0,6);
-  return{t:nw?'Yeni kart':x.name,focus:nw?'name':null,
-    body:F('Kart adı',I('name',x.name,'placeholder="ör. Bonus"'))+`<div class="g2f">${F('Hesap kesim günü',D('cut',x.cut,'placeholder="ör. 5"'))}${F('Son ödeme günü',D('due',x.due,'placeholder="ör. 15"'))}</div>`+F('Limit (₺, isteğe bağlı)',N('limit',x.limit))+(sts.length?`<div><div class="lh">Ekstreler</div>${sts.map(([ym,s])=>`<div class="row"><div class="t"><b>${ymLab(ym)}</b></div><div class="amt">${num(s.amt)?fm(s.amt):'—'}</div>${s.paid?pill('Ödendi','g'):pill('Açık','w')}</div>`).join('')}</div>`:'')+(nw||!num(x.due)?'':calBtns(x.name+' son ödeme',dayIn(curYM(),x.due),'m')),
+  const cm=curYM(),prev=()=>{const v=fv(),d=cardDue(v,cm),e=$('#cprev');e.hidden=!d;if(d)e.innerHTML=`<span>${MON[+cm.slice(5)-1]} ekstresi</span><b>${num(v.cut)?'kesim '+dLab(dayIn(cm,v.cut))+' · ':''}son ödeme ${dLab(d)}</b>`};
+  return{t:nw?'Yeni kart':x.name,focus:nw?'name':null,init:prev,chg:prev,
+    body:F('Kart adı',I('name',x.name,'placeholder="ör. Bonus"'))+`<div class="g2f">${F('Hesap kesim günü',D('cut',x.cut,'placeholder="ör. 24"'))}${F('Son ödeme günü',D('due',x.due,'placeholder="ör. 4"'))}</div><div class="sum" id="cprev" hidden></div>`+F('Limit (₺, isteğe bağlı)',N('limit',x.limit))+(sts.length?`<div><div class="lh">Ekstreler</div>${sts.map(([ym,s])=>`<div class="row"><div class="t"><b>${ymLab(ym)}</b>${cardDue(x,ym)?`<small>son ödeme ${dLab(cardDue(x,ym))}</small>`:''}</div><div class="amt">${num(s.amt)?fm(s.amt):'—'}</div>${s.paid?pill('Ödendi','g'):pill('Açık','w')}</div>`).join('')}</div>`:'')+(nw||!num(x.due)?'':calBtns(x.name+' son ödeme',cardDue(x,curYM()),'m')),
     save(v){if(!v.name)return err('Adı yaz','name');put(nw?uid('k'):x.id,{...(nw?{kind:'card',t:Date.now(),st:{}}:S.it[x.id]),name:v.name,cut:Math.round(num(v.cut))||'',due:Math.round(num(v.due))||'',limit:num(v.limit)});toast('Kaydedildi')},
     del:nw?null:()=>act(x.name+' silindi',[x.id],()=>put(x.id,null))};
 }
 function fCardPay(id,ym){const c=S.it[id];if(!c)return;ym=ym||curYM();const st=(c.st||{})[ym]||{};
   const keep=(v,paid)=>{const a=num(v.amt);const n={...S.it[id]};n.st={...(n.st||{})};n.st[ym]={...st,amt:a,paid:!!paid};return[n,a]};
-  return{t:c.name+' · '+ymLab(ym),focus:'amt',
-    body:F('Ekstre tutarı (₺)',N('amt',st.amt||''),'big')+F('Ödeme tarihi',I('d',ym>=curYM()?today():dayIn(ym,c.due),'type="date"'))+`<label class="ck"><input type="checkbox" name="nolog"><span>Gider olarak kaydetme (zaten girdim)</span></label>`,
+  const dd=cardDue(c,ym);
+  return{t:c.name+' · '+MON[+ym.slice(5)-1]+' ekstresi',focus:'amt',
+    body:(dd?`<p class="mu sm" style="margin:0">${num(c.cut)?'Kesim '+dLab(dayIn(ym,c.cut))+' · ':''}son ödeme ${dLab(dd)}</p>`:'')+F('Ekstre tutarı (₺)',N('amt',st.amt||''),'big')+F('Ödeme tarihi',I('d',dd&&dd<today()?dd:today(),'type="date"'))+`<label class="ck"><input type="checkbox" name="nolog"><span>Gider olarak kaydetme (zaten girdim)</span></label>`,
     extra:'<button type="button" class="b g" data-sh="x:amt">Tutarı kaydet</button>',sl:'Ödendi',
     ex(k,v){const[n,a]=keep(v,false);if(!(a>0))return err('Tutarı yaz','amt');put(id,n);toast('Ekstre kaydedildi')},
     save(v){const[n,a]=keep(v,true);if(!(a>0)&&!v.nolog)return err('Tutarı yaz','amt');const nd=okD(v.d)?v.d:today();act(c.name+' ödendi',[id],()=>{if(!v.nolog){const tid=uid('t');put(tid,{kind:'tx',t:Date.now(),io:'out',area:'p',cat:'kart',amt:a,note:c.name+' ekstresi',d:nd,card:id,ym});n.st[ym].tx=tid}n.st[ym].pd=nd;put(id,n)})}};
